@@ -50,11 +50,22 @@ const client = new Client({
   }
 });
 
-function createEmbed(title: string, description: string) {
+const EmbedColors = {
+  BRAND: 0x9b87f5,
+  INFO: 0x3498db,
+  SUCCESS: 0x57f287,
+  WARNING: 0xfee75c,
+  DANGER: 0xed4245,
+  USER_MESSAGE: 0x1abc9c,
+  STAFF_REPLY: 0x9b59b6,
+  MUTED: 0x95a5a6
+} as const;
+
+function createEmbed(title: string, description: string, color: number = EmbedColors.INFO) {
   return {
     title,
     description,
-    color: 0x9b87f5,
+    color,
     timestamp: new Date().toISOString()
   };
 }
@@ -95,9 +106,14 @@ async function sendChannelMessage(channelId: string, body: Record<string, unknow
   }
 }
 
-async function sendUserEmbed(userId: string, title: string, description: string): Promise<void> {
+async function sendUserEmbed(
+  userId: string,
+  title: string,
+  description: string,
+  color: number = EmbedColors.INFO
+): Promise<void> {
   const dmChannelId = await createDmChannel(userId);
-  await sendChannelMessage(dmChannelId, { embeds: [createEmbed(title, description)] });
+  await sendChannelMessage(dmChannelId, { embeds: [createEmbed(title, description, color)] });
 }
 
 async function createModmailChannel(userId: string, username: string, threadNumber: number): Promise<string> {
@@ -128,7 +144,7 @@ function buildForwardEmbed(authorTag: string, userId: string, content: string, a
     : "None";
 
   return {
-    ...createEmbed(`Message from ${authorTag}`, content || "(no text content)"),
+    ...createEmbed(`Message from ${authorTag}`, content || "(no text content)", EmbedColors.USER_MESSAGE),
     fields: [
       { name: "User ID", value: userId, inline: true },
       { name: "Attachments", value: attachmentText, inline: false }
@@ -137,7 +153,7 @@ function buildForwardEmbed(authorTag: string, userId: string, content: string, a
 }
 
 function buildStaffReplyEmbed(content: string) {
-  return createEmbed("Staff Reply", content);
+  return createEmbed("Staff Reply", content, EmbedColors.STAFF_REPLY);
 }
 
 async function forwardUserMessageToThread(userId: string, username: string, content: string, attachments: Array<{ url: string; filename: string }>) {
@@ -149,7 +165,7 @@ async function forwardUserMessageToThread(userId: string, username: string, cont
     thread = await saveOpenThread(userId, channelId, threadId);
 
     await sendChannelMessage(channelId, {
-      embeds: [createEmbed("New Modmail Thread", `Thread #${thread.id} opened for <@${userId}> (${username}).`)]
+      embeds: [createEmbed("New Modmail Thread", `Thread #${thread.id} opened for <@${userId}> (${username}).`, EmbedColors.SUCCESS)]
     });
   }
 
@@ -162,32 +178,37 @@ async function handleReplyCommand(interaction: CommandInteraction): Promise<void
 
   const thread = await getOpenThreadByChannelId(interaction.channelID);
   if (!thread) {
-    await interaction.createMessage({ embeds: [createEmbed("Modmail", "This command can only be used inside an open modmail channel.")], flags: 64 });
+    await interaction.createMessage({ embeds: [createEmbed("Modmail", "This command can only be used inside an open modmail channel.", EmbedColors.WARNING)], flags: 64 });
     return;
   }
 
   const reply = interaction.data.options.getString("message");
   if (!reply) {
-    await interaction.createMessage({ embeds: [createEmbed("Modmail", "Please provide a reply message.")], flags: 64 });
+    await interaction.createMessage({ embeds: [createEmbed("Modmail", "Please provide a reply message.", EmbedColors.WARNING)], flags: 64 });
     return;
   }
 
-  await sendUserEmbed(thread.userId, "Staff Reply", reply);
-  await interaction.createMessage({ embeds: [createEmbed("Reply Sent", "Your reply has been delivered to the user.")], flags: 64 });
+  await sendUserEmbed(thread.userId, "Staff Reply", reply, EmbedColors.STAFF_REPLY);
+  await interaction.createMessage({ embeds: [createEmbed("Reply Sent", "Your reply has been delivered to the user.", EmbedColors.SUCCESS)], flags: 64 });
   await sendChannelMessage(interaction.channelID, { embeds: [buildStaffReplyEmbed(reply)] });
 }
 
 async function handleCloseCommand(interaction: CommandInteraction<TextChannel>): Promise<void> {
   const thread = await getOpenThreadByChannelId(interaction.channelID);
   if (!thread) {
-    await interaction.createMessage({ embeds: [createEmbed("Modmail", "This command can only be used inside an open modmail channel.")], flags: 64 });
+    await interaction.createMessage({ embeds: [createEmbed("Modmail", "This command can only be used inside an open modmail channel.", EmbedColors.WARNING)], flags: 64 });
     return;
   }
 
   await closeThreadByChannelId(interaction.channelID);
-  await sendUserEmbed(thread.userId, "Thread Closed", "Your modmail thread has been closed. If you need anything else, feel free to DM me again.");
+  await sendUserEmbed(
+    thread.userId,
+    "Thread Closed",
+    "Your modmail thread has been closed. If you need anything else, feel free to DM me again.",
+    EmbedColors.DANGER
+  );
 
-  await interaction.createMessage({ embeds: [createEmbed("Thread Closed", `Thread #${thread.id} has been closed and the user has been notified. \n\n⚠ This channel will be deleted in 60 seconds.`)] });
+  await interaction.createMessage({ embeds: [createEmbed("Thread Closed", `Thread #${thread.id} has been closed and the user has been notified. \n\n⚠ This channel will be deleted in 60 seconds.`, EmbedColors.DANGER)] });
 
   setInterval(async () => {
     await interaction.channel.delete();
@@ -226,7 +247,7 @@ client.on("messageCreate", async (message) => {
       existingPending.messages.push({ content: message.content ?? "", attachments });
       await message.author.createDM().then(channel => {
         channel.createMessage({
-          embeds: [createEmbed("Pending Confirmation", "Your message is queued, but you still need to press **Accept** before it is sent to the staff team.")]
+          embeds: [createEmbed("Pending Confirmation", "Your message is queued, but you still need to press **Accept** before it is sent to the staff team.", EmbedColors.WARNING)]
         })
       });
       return;
@@ -240,7 +261,7 @@ client.on("messageCreate", async (message) => {
 
     await message.author.createDM().then(channel => {
       channel.createMessage({
-        embeds: [createEmbed("Contact Staff Team", "You are about to contact the staff team. Press **Accept** to create a modmail thread or **Deny** to cancel.")],
+        embeds: [createEmbed("Contact Staff Team", "You are about to contact the staff team. Press **Accept** to create a modmail thread or **Deny** to cancel.", EmbedColors.INFO)],
         components: [
           {
             type: 1,
@@ -266,7 +287,7 @@ client.on("interactionCreate", async (interaction) => {
 
       const pending = pendingConfirmations.get(componentInteraction.user.id);
       if (!pending) {
-        await componentInteraction.createMessage({ embeds: [createEmbed("Modmail", "This confirmation is no longer valid. Please DM me again.")], flags: 64 });
+        await componentInteraction.createMessage({ embeds: [createEmbed("Modmail", "This confirmation is no longer valid. Please DM me again.", EmbedColors.WARNING)], flags: 64 });
         return;
       }
 
@@ -283,7 +304,7 @@ client.on("interactionCreate", async (interaction) => {
             }
           ]
         });
-        await componentInteraction.createMessage({ embeds: [createEmbed("Thread Cancelled", "Your modmail thread has been cancelled.")] });
+        await componentInteraction.createMessage({ embeds: [createEmbed("Thread Cancelled", "Your modmail thread has been cancelled.", EmbedColors.MUTED)] });
         return;
       }
 
@@ -303,7 +324,7 @@ client.on("interactionCreate", async (interaction) => {
             }
           ]
         });
-        await componentInteraction.createMessage({ embeds: [createEmbed("Thread Created", "Your modmail thread has been created. Please continue chatting here and the staff team will receive your messages.")] });
+        await componentInteraction.createMessage({ embeds: [createEmbed("Thread Created", "Your modmail thread has been created. Please continue chatting here and the staff team will receive your messages.", EmbedColors.SUCCESS)] });
         return;
       }
 
@@ -313,7 +334,7 @@ client.on("interactionCreate", async (interaction) => {
     if (interaction.type !== InteractionTypes.APPLICATION_COMMAND || !interaction.isChatInputCommand()) return;
 
     if (interaction.data.name === "ping") {
-      await interaction.createMessage({ embeds: [createEmbed("Pong!", `${client.shards.get(0)?.latency ?? 0}ms`)], flags: 64 });
+      await interaction.createMessage({ embeds: [createEmbed("Pong!", `${client.shards.get(0)?.latency ?? 0}ms`, EmbedColors.INFO)], flags: 64 });
       return;
     }
 
@@ -322,7 +343,7 @@ client.on("interactionCreate", async (interaction) => {
         embeds: [{
           title: `${client.user.username}`,
           description: "i am a discord bot to help within the VoidChan ecosystem!",
-          color: 0x9b87f5
+          color: EmbedColors.BRAND
         }],
         flags: 64
       });
@@ -341,146 +362,172 @@ client.on("interactionCreate", async (interaction) => {
   } catch (error) {
     console.error("interactionCreate error", error);
     if (!interaction.acknowledged) {
-      await (interaction as CommandInteraction).createMessage({ embeds: [createEmbed("Error", "Something went wrong.")], flags: 64 });
+      await (interaction as CommandInteraction).createMessage({ embeds: [createEmbed("Error", "Something went wrong.", EmbedColors.DANGER)], flags: 64 });
     }
   }
 });
 
-const app = express();
-app.use(express.urlencoded({ extended: true }));
-app.use(express.json());
+function startWebDashboard(): void {
+  const requiredDashboardValues = [
+    ["DISCORD_CLIENT_ID", config.discordClientId],
+    ["DISCORD_CLIENT_SECRET", config.discordClientSecret],
+    ["CONTRIBUTOR_ROLE_ID", config.contributorRoleId],
+    ["DISCORD_REDIRECT_URI", config.discordRedirectUri],
+    ["GITHUB_CLIENT_ID", config.githubClientId],
+    ["GITHUB_CLIENT_SECRET", config.githubClientSecret],
+    ["GITHUB_REDIRECT_URI", config.githubRedirectUri]
+  ] as const;
+  const missingDashboardValues = requiredDashboardValues
+    .filter(([, value]) => !value)
+    .map(([name]) => name);
 
-app.use((req, res, next) => {
-  const rawCookie = req.headers.cookie ?? "";
-  const existing = rawCookie
-    .split(";")
-    .map((part) => part.trim())
-    .find((part) => part.startsWith("sid="))
-    ?.slice(4);
+  if (missingDashboardValues.length > 0) {
+    throw new Error(`Web dashboard is enabled but missing: ${missingDashboardValues.join(", ")}`);
+  }
 
-  const session = getOrCreateSession(existing);
-  saveSession(session.id, session.record);
-  res.cookie("sid", session.id, {
-    httpOnly: true,
-    sameSite: "lax",
-    secure: false,
-    maxAge: 1000 * 60 * 60 * 24
+  const app = express();
+  app.use(express.urlencoded({ extended: true }));
+  app.use(express.json());
+
+  app.use((req, res, next) => {
+    const rawCookie = req.headers.cookie ?? "";
+    const existing = rawCookie
+      .split(";")
+      .map((part) => part.trim())
+      .find((part) => part.startsWith("sid="))
+      ?.slice(4);
+
+    const session = getOrCreateSession(existing);
+    saveSession(session.id, session.record);
+    res.cookie("sid", session.id, {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: false,
+      maxAge: 1000 * 60 * 60 * 24
+    });
+    (req as express.Request & { sessionId: string; session: ReturnType<typeof getOrCreateSession>["record"] }).sessionId = session.id;
+    (req as express.Request & { sessionId: string; session: ReturnType<typeof getOrCreateSession>["record"] }).session = session.record;
+    next();
   });
-  (req as express.Request & { sessionId: string; session: ReturnType<typeof getOrCreateSession>["record"] }).sessionId = session.id;
-  (req as express.Request & { sessionId: string; session: ReturnType<typeof getOrCreateSession>["record"] }).session = session.record;
-  next();
-});
 
-app.get("/", (_req, res) => {
-  res.type("html").send(`<!doctype html>
-  <html><body style="font-family: sans-serif; max-width: 720px; margin: 40px auto; line-height: 1.5;">
-    <h1>Nekozane</h1>
-    <p>This is VoidChan's Nekozane. This app links a Discord account with GitHub and checks whether the GitHub user has contributed to <strong>${config.repoOwner}/${config.repoName}</strong>.</p>
-    <p><a href="/linked-roles">Start Linked Roles Verification</a></p>
-  </body></html>`);
-});
-
-app.get("/linked-roles", (req, res) => {
-  const state = randomState();
-  const typedReq = req as express.Request & { sessionId: string; session: Record<string, string> };
-  typedReq.session.discordState = state;
-  saveSession(typedReq.sessionId, typedReq.session);
-
-  const url = new URL("https://discord.com/oauth2/authorize");
-  url.searchParams.set("client_id", config.discordClientId);
-  url.searchParams.set("response_type", "code");
-  url.searchParams.set("redirect_uri", config.discordRedirectUri);
-  url.searchParams.set("scope", "identify role_connections.write");
-  url.searchParams.set("state", state);
-  url.searchParams.set("prompt", "consent");
-  res.redirect(url.toString());
-});
-
-app.get("/auth/discord/callback", async (req, res) => {
-  try {
-    const typedReq = req as express.Request & { sessionId: string; session: Record<string, string> };
-    if (req.query.state !== typedReq.session.discordState) {
-      res.status(400).send("Invalid Discord OAuth state.");
-      return;
-    }
-
-    const code = String(req.query.code ?? "");
-    const token = await exchangeDiscordCode(code);
-    const user = await getDiscordUser(token.access_token);
-    typedReq.session.discordAccessToken = token.access_token;
-    typedReq.session.discordRefreshToken = token.refresh_token;
-    typedReq.session.discordUserId = user.id;
-    typedReq.session.discordUsername = user.global_name ?? user.username;
-    saveSession(typedReq.sessionId, typedReq.session);
-
-    const githubState = randomState();
-    typedReq.session.githubState = githubState;
-    saveSession(typedReq.sessionId, typedReq.session);
-
-    const githubUrl = new URL("https://github.com/login/oauth/authorize");
-    githubUrl.searchParams.set("client_id", config.githubClientId);
-    githubUrl.searchParams.set("redirect_uri", config.githubRedirectUri);
-    githubUrl.searchParams.set("scope", "read:user");
-    githubUrl.searchParams.set("state", githubState);
-    res.redirect(githubUrl.toString());
-  } catch (error) {
-    console.error(error);
-    res.status(500).send("Discord authentication failed.");
-  }
-});
-
-app.get("/auth/github/callback", async (req, res) => {
-  try {
-    const typedReq = req as express.Request & { sessionId: string; session: Record<string, string> };
-    if (req.query.state !== typedReq.session.githubState) {
-      res.status(400).send("Invalid GitHub OAuth state.");
-      return;
-    }
-
-    const code = String(req.query.code ?? "");
-    const githubAccessToken = await exchangeGithubCode(code);
-    const githubUser = await getGithubUser(githubAccessToken);
-    const isContributor = await hasContributedToRepo(githubUser.login);
-
-    typedReq.session.githubAccessToken = githubAccessToken;
-    typedReq.session.githubLogin = githubUser.login;
-    saveSession(typedReq.sessionId, typedReq.session);
-
-    if (!typedReq.session.discordAccessToken || !typedReq.session.discordUserId) {
-      res.status(400).send("Discord session missing. Please restart the linking flow.");
-      return;
-    }
-
-    await updateRoleConnection(typedReq.session.discordAccessToken, githubUser.login, isContributor);
-
-    if (isContributor) {
-      try {
-        await client.rest.guilds.addMemberRole(config.guildId, typedReq.session.discordUserId, config.contributorRoleId, "Verified via linked roles GitHub contribution check");
-      } catch (roleError) {
-        console.error("Failed to add contributor role directly", roleError);
-      }
-    }
-
+  app.get("/", (_req, res) => {
     res.type("html").send(`<!doctype html>
     <html><body style="font-family: sans-serif; max-width: 720px; margin: 40px auto; line-height: 1.5;">
-      <h1>Verification complete</h1>
-      <p>Discord user: <strong>${typedReq.session.discordUsername ?? typedReq.session.discordUserId}</strong></p>
-      <p>GitHub user: <strong>${githubUser.login}</strong></p>
-      <p>Repository: <strong>${config.repoOwner}/${config.repoName}</strong></p>
-      <p>Status: <strong>${isContributor ? "Contributor verified ✅" : "No contribution found ❌"}</strong></p>
+      <h1>Nekozane</h1>
+      <p>This is VoidChan's Nekozane. This app links a Discord account with GitHub and checks whether the GitHub user has contributed to <strong>${config.repoOwner}/${config.repoName}</strong>.</p>
+      <p><a href="/linked-roles">Start Linked Roles Verification</a></p>
     </body></html>`);
-  } catch (error) {
-    console.error(error);
-    res.status(500).send("GitHub verification failed.");
-  }
-});
+  });
+
+  app.get("/linked-roles", (req, res) => {
+    const state = randomState();
+    const typedReq = req as express.Request & { sessionId: string; session: Record<string, string> };
+    typedReq.session.discordState = state;
+    saveSession(typedReq.sessionId, typedReq.session);
+
+    const url = new URL("https://discord.com/oauth2/authorize");
+    url.searchParams.set("client_id", config.discordClientId);
+    url.searchParams.set("response_type", "code");
+    url.searchParams.set("redirect_uri", config.discordRedirectUri);
+    url.searchParams.set("scope", "identify role_connections.write");
+    url.searchParams.set("state", state);
+    url.searchParams.set("prompt", "consent");
+    res.redirect(url.toString());
+  });
+
+  app.get("/auth/discord/callback", async (req, res) => {
+    try {
+      const typedReq = req as express.Request & { sessionId: string; session: Record<string, string> };
+      if (req.query.state !== typedReq.session.discordState) {
+        res.status(400).send("Invalid Discord OAuth state.");
+        return;
+      }
+
+      const code = String(req.query.code ?? "");
+      const token = await exchangeDiscordCode(code);
+      const user = await getDiscordUser(token.access_token);
+      typedReq.session.discordAccessToken = token.access_token;
+      typedReq.session.discordRefreshToken = token.refresh_token;
+      typedReq.session.discordUserId = user.id;
+      typedReq.session.discordUsername = user.global_name ?? user.username;
+      saveSession(typedReq.sessionId, typedReq.session);
+
+      const githubState = randomState();
+      typedReq.session.githubState = githubState;
+      saveSession(typedReq.sessionId, typedReq.session);
+
+      const githubUrl = new URL("https://github.com/login/oauth/authorize");
+      githubUrl.searchParams.set("client_id", config.githubClientId);
+      githubUrl.searchParams.set("redirect_uri", config.githubRedirectUri);
+      githubUrl.searchParams.set("scope", "read:user");
+      githubUrl.searchParams.set("state", githubState);
+      res.redirect(githubUrl.toString());
+    } catch (error) {
+      console.error(error);
+      res.status(500).send("Discord authentication failed.");
+    }
+  });
+
+  app.get("/auth/github/callback", async (req, res) => {
+    try {
+      const typedReq = req as express.Request & { sessionId: string; session: Record<string, string> };
+      if (req.query.state !== typedReq.session.githubState) {
+        res.status(400).send("Invalid GitHub OAuth state.");
+        return;
+      }
+
+      const code = String(req.query.code ?? "");
+      const githubAccessToken = await exchangeGithubCode(code);
+      const githubUser = await getGithubUser(githubAccessToken);
+      const isContributor = await hasContributedToRepo(githubUser.login);
+
+      typedReq.session.githubAccessToken = githubAccessToken;
+      typedReq.session.githubLogin = githubUser.login;
+      saveSession(typedReq.sessionId, typedReq.session);
+
+      if (!typedReq.session.discordAccessToken || !typedReq.session.discordUserId) {
+        res.status(400).send("Discord session missing. Please restart the linking flow.");
+        return;
+      }
+
+      await updateRoleConnection(typedReq.session.discordAccessToken, githubUser.login, isContributor);
+
+      if (isContributor) {
+        try {
+          await client.rest.guilds.addMemberRole(config.guildId, typedReq.session.discordUserId, config.contributorRoleId, "Verified via linked roles GitHub contribution check");
+        } catch (roleError) {
+          console.error("Failed to add contributor role directly", roleError);
+        }
+      }
+
+      res.type("html").send(`<!doctype html>
+      <html><body style="font-family: sans-serif; max-width: 720px; margin: 40px auto; line-height: 1.5;">
+        <h1>Verification complete</h1>
+        <p>Discord user: <strong>${typedReq.session.discordUsername ?? typedReq.session.discordUserId}</strong></p>
+        <p>GitHub user: <strong>${githubUser.login}</strong></p>
+        <p>Repository: <strong>${config.repoOwner}/${config.repoName}</strong></p>
+        <p>Status: <strong>${isContributor ? "Contributor verified ✅" : "No contribution found ❌"}</strong></p>
+      </body></html>`);
+    } catch (error) {
+      console.error(error);
+      res.status(500).send("GitHub verification failed.");
+    }
+  });
+
+  app.listen(config.port, () => {
+    console.log(`Web dashboard listening on ${config.baseUrl}`);
+  });
+}
 
 async function start() {
   await initializeModmailStore();
   await client.connect();
-  // app.listen(config.port, () => {
-  //   console.log(`Web server listening on ${config.baseUrl}`);
-  // });
+
+  if (config.webDashboardEnabled) {
+    startWebDashboard();
+  } else {
+    console.log("Web dashboard disabled; running Discord bot only.");
+  }
 }
 
 start().catch((error) => {

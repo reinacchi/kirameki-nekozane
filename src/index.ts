@@ -6,7 +6,8 @@ import {
   CommandInteraction,
   ComponentInteraction,
   Intents,
-  InteractionTypes
+  InteractionTypes,
+  TextChannel
 } from "oceanic.js";
 import { config } from "./config.ts";
 import { exchangeDiscordCode, getDiscordUser, updateRoleConnection } from "./discordOAuth.ts";
@@ -176,7 +177,7 @@ async function handleReplyCommand(interaction: CommandInteraction): Promise<void
   await sendChannelMessage(interaction.channelID, { embeds: [buildStaffReplyEmbed(reply)] });
 }
 
-async function handleCloseCommand(interaction: CommandInteraction): Promise<void> {
+async function handleCloseCommand(interaction: CommandInteraction<TextChannel>): Promise<void> {
   const thread = await getOpenThreadByChannelId(interaction.channelID);
   if (!thread) {
     await interaction.createMessage({ embeds: [createEmbed("Modmail", "This command can only be used inside an open modmail channel.")], flags: 64 });
@@ -334,7 +335,7 @@ client.on("interactionCreate", async (interaction) => {
     }
 
     if (interaction.data.name === "close") {
-      await handleCloseCommand(interaction);
+      await handleCloseCommand(interaction as CommandInteraction<TextChannel>);
       return;
     }
   } catch (error) {
@@ -477,9 +478,9 @@ app.get("/auth/github/callback", async (req, res) => {
 async function start() {
   await initializeModmailStore();
   await client.connect();
-  app.listen(config.port, () => {
-    console.log(`Web server listening on ${config.baseUrl}`);
-  });
+  // app.listen(config.port, () => {
+  //   console.log(`Web server listening on ${config.baseUrl}`);
+  // });
 }
 
 start().catch((error) => {

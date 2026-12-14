@@ -30,11 +30,8 @@ COPY package*.json ./
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/dist ./dist
 
-RUN mkdir -p /app/data \
-  && chown -R node:node /app
-
+ENV DATA_DIR=/app/data
+RUN mkdir -p /app/data && chown -R node:node /app
 USER node
-
-VOLUME ["/app/data"]
 
 CMD ["node", "dist/index.js"]

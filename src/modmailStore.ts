@@ -11,7 +11,7 @@ export interface ThreadRecord {
   closedAt: string | null;
 }
 
-const dataDir = path.resolve(process.cwd(), "data");
+const dataDir = process.env.DATA_DIR ?? path.resolve(process.cwd(), "data");
 fs.mkdirSync(dataDir, { recursive: true });
 
 const dbPath = path.join(dataDir, "modmail.sqlite");
